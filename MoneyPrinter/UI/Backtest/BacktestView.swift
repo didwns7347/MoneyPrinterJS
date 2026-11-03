@@ -1,5 +1,10 @@
 import Charts
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 @MainActor
 @Observable
@@ -12,6 +17,7 @@ private final class BacktestScreen {
             loadSaved()
         }
     }
+
     private(set) var days: [BacktestDay] = []
     private(set) var ranAt: Date?
     private(set) var isRunning = false
@@ -71,10 +77,16 @@ private final class BacktestScreen {
         days = saved?.days ?? []
         ranAt = saved?.ranAt
     }
+
+    func noteExportFailure(_ message: String) {
+        errorMessage = "백테스트 JSON을 만들지 못했습니다: \(message)"
+    }
 }
 
 struct BacktestView: View {
     @State private var screen = BacktestScreen()
+    @State private var shareURL: URL?
+    @State private var isSharing = false
 
     var body: some View {
         @Bindable var screen = screen
@@ -89,6 +101,12 @@ struct BacktestView: View {
         }
         .dashboardList()
         .navigationTitle("백테스트")
+        .toolbar { exportButton }
+        .background {
+            if isSharing, let shareURL {
+                BacktestSharePresenter(url: shareURL, isPresented: $isSharing)
+            }
+        }
         .alert("Jev를 \(Backtest.tradingDays)번 호출합니다", isPresented: $screen.confirming) {
             Button("실행") { screen.run() }
             Button("취소", role: .cancel) {}
@@ -96,6 +114,42 @@ struct BacktestView: View {
             Text("최근 \(Backtest.tradingDays)거래일을 하루씩 판단합니다. 몇 분 걸리고 호출 비용이 듭니다.")
         }
         .onDisappear { screen.stop() }
+    }
+
+    private var exportFilename: String {
+        let ticker = screen.market.ticker
+        guard let first = screen.days.first?.day, let last = screen.days.last?.day else {
+            return "backtest-\(ticker)"
+        }
+        return "backtest-\(ticker)-\(first)-\(last)"
+    }
+
+    @ToolbarContentBuilder
+    private var exportButton: some ToolbarContent {
+        if screen.summary != nil, !screen.isRunning {
+            ToolbarItem(placement: .primaryAction) {
+                Button("JSON 내보내기", systemImage: "square.and.arrow.up") {
+                    exportJSON()
+                }
+            }
+        }
+    }
+
+    private func exportJSON() {
+        guard let summary = screen.summary else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            let trades = screen.days.filter(\.traded)
+            let data = try encoder.encode(BacktestExport(summary: summary, days: trades))
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(exportFilename).json")
+            try data.write(to: url, options: .atomic)
+            shareURL = url
+            isSharing = true
+        } catch {
+            screen.noteExportFailure(error.localizedDescription)
+        }
     }
 
     private var controlSection: some View {
@@ -184,7 +238,7 @@ struct BacktestView: View {
             Text(screen.days.first.map { "\($0.day) ~ \(screen.days.last?.day ?? "")" } ?? "결과")
         } footer: {
             if let ranAt = screen.ranAt, !screen.isRunning {
-                let partial = screen.days.count < Backtest.tradingDays ? " · 중간에 멈춘 결과" : ""
+                let partial = screen.days.count < Backtest.tradingDays ? " (중간에 멈춘 결과)" : ""
                 Text("\(ranAt.formatted(date: .abbreviated, time: .shortened)) 실행 결과 저장됨\(partial)")
             }
         }
@@ -195,9 +249,9 @@ struct BacktestView: View {
         Section("평가금액") {
             Chart {
                 ForEach(Array(screen.days.enumerated()), id: \.offset) { index, day in
-                    LineMark(x: .value("거래일", index), y: .value("원", day.buyHoldEquity))
+                    LineMark(x: .value("거래일", index), y: .value("만원", day.buyHoldEquity/10_000))
                         .foregroundStyle(by: .value("구분", "그냥 보유"))
-                    LineMark(x: .value("거래일", index), y: .value("원", day.equity))
+                    LineMark(x: .value("거래일", index), y: .value("만원", day.equity/10_000))
                         .foregroundStyle(by: .value("구분", "전략"))
                 }
             }
@@ -225,7 +279,7 @@ struct BacktestView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(day.day)
                             .font(Theme.captionMetricFont)
-                        Text("현금 목표 \(DisplayNumber.fraction(day.cashFraction)) · \(DisplayNumber.decimal(Double(day.price), digits: 0))원")
+                        Text("현금 목표 \(DisplayNumber.fraction(day.cashFraction)), \(DisplayNumber.decimal(Double(day.price), digits: 0))원")
                             .font(.caption)
                             .foregroundStyle(Theme.muted)
                     }
@@ -252,6 +306,88 @@ struct BacktestView: View {
     }
 }
 
+#if os(iOS)
+private struct BacktestSharePresenter: UIViewControllerRepresentable {
+    let url: URL
+    @Binding var isPresented: Bool
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        guard isPresented, !context.coordinator.scheduled else { return }
+        context.coordinator.scheduled = true
+        DispatchQueue.main.async {
+            guard self.isPresented, controller.view.window != nil, controller.presentedViewController == nil else {
+                context.coordinator.scheduled = false
+                return
+            }
+            let activity = UIActivityViewController(activityItems: [self.url], applicationActivities: nil)
+            activity.completionWithItemsHandler = { _, _, _, _ in
+                self.isPresented = false
+            }
+            if let popover = activity.popoverPresentationController {
+                popover.sourceView = controller.view
+                popover.sourceRect = controller.view.bounds
+            }
+            controller.present(activity, animated: true)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator {
+        var scheduled = false
+    }
+}
+#elseif os(macOS)
+private struct BacktestSharePresenter: NSViewRepresentable {
+    let url: URL
+    @Binding var isPresented: Bool
+
+    func makeNSView(context: Context) -> NSView {
+        NSView(frame: .zero)
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard isPresented, !context.coordinator.scheduled else { return }
+        context.coordinator.scheduled = true
+        DispatchQueue.main.async {
+            guard self.isPresented, view.window != nil else {
+                context.coordinator.scheduled = false
+                return
+            }
+            let picker = NSSharingServicePicker(items: [self.url])
+            picker.delegate = context.coordinator
+            picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isPresented: $isPresented)
+    }
+
+    final class Coordinator: NSObject, NSSharingServicePickerDelegate {
+        var scheduled = false
+        var isPresented: Binding<Bool>
+
+        init(isPresented: Binding<Bool>) {
+            self.isPresented = isPresented
+        }
+
+        func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+            isPresented.wrappedValue = false
+            scheduled = false
+        }
+    }
+}
+#endif
+
 private struct BacktestDecisionList: View {
     let days: [BacktestDay]
 
@@ -276,7 +412,7 @@ private struct BacktestDecisionList: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(day.decision.decisionDay)
                             .font(Theme.captionMetricFont)
-                        Text("Score \(DisplayNumber.decimal(day.decision.score, digits: 2)) · confidence \(DisplayNumber.decimal(day.confidence, digits: 2))")
+                        Text("Score \(DisplayNumber.decimal(day.decision.score, digits: 2)), confidence \(DisplayNumber.decimal(day.confidence, digits: 2))")
                             .font(.caption)
                             .foregroundStyle(day.confidence < Rebalance.minConfidence ? Theme.danger : Theme.muted)
                     }

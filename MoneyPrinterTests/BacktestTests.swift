@@ -7,11 +7,22 @@ struct BacktestTests {
 
     /// 1,000원부터 하루 10원씩 오르는 일봉.
     private func bars() -> [IndexDailyBar] {
+        pricedBars { index in Double(1_000 + index * 10) }
+    }
+
+    /// 마지막 날만 `lastClose`이고 앞날은 100인 일봉. 고점 대비 낙폭을 만들 때 씁니다.
+    private func bars(lastClose: Double) -> [IndexDailyBar] {
+        pricedBars { index in
+            index == MarketSnapshot.requiredBarCount + days - 1 ? lastClose : 100
+        }
+    }
+
+    private func pricedBars(_ close: (Int) -> Double) -> [IndexDailyBar] {
         (0 ..< MarketSnapshot.requiredBarCount + days).map { index in
             let date = Calendar(identifier: .gregorian).date(byAdding: .day, value: index, to: Date(timeIntervalSince1970: 1_700_000_000))!
             let ymd = date.formatted(.iso8601.year().month().day().dateSeparator(.omitted))
-            let close = Double(1_000 + index * 10)
-            return IndexDailyBar(date: ymd, close: close, high: close)
+            let price = close(index)
+            return IndexDailyBar(date: ymd, close: price, high: price)
         }
     }
 
@@ -66,6 +77,43 @@ struct BacktestTests {
         #expect(decision.decisionDay == MarketSnapshot.isoDate(bars().dropLast().last!.date))
         #expect(decision.score == 1 && decision.confidence == 0.8)
         #expect(decision.model == "jev-test" && decision.inputTokens == 42 && decision.responseJSON == "{}")
+    }
+
+    @Test func scoreRoundsToTheNearestCashBucket() throws {
+        let rising = try MarketSnapshot(bars: bars())
+        #expect(CashWeight.resolve(score: 0.4, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0)
+        #expect(CashWeight.resolve(score: 0.5, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.25)
+        #expect(CashWeight.resolve(score: 1.5, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.5)
+    }
+
+    @Test func shallowDrawdownCapsCashAtHalf() throws {
+        let mild = try MarketSnapshot(bars: bars(lastClose: 95))
+        let weight = CashWeight.resolve(score: 3.55, confidence: 1, snapshot: mild, previousFraction: 0)
+        #expect(weight.fraction == 0.5)
+        #expect(mild.drawdownFrom200dHighPct > CashWeight.deepDrawdownPct)
+    }
+
+    @Test func deepBreakForcesFullCashUntilAveragesRecover() throws {
+        let broken = try MarketSnapshot(bars: bars(lastClose: 80))
+        let forced = CashWeight.resolve(score: 1, confidence: 1, snapshot: broken, previousFraction: 0)
+        #expect(forced.fraction == 1)
+        #expect(forced.heldPrevious == false)
+
+        let held = CashWeight.resolve(score: 0, confidence: 1, snapshot: broken, previousFraction: 1)
+        #expect(held.fraction == 1)
+        #expect(held.heldPrevious == false)
+    }
+
+    @Test func defensiveCashStaysUntilBothAveragesAreReclaimed() throws {
+        let mild = try MarketSnapshot(bars: bars(lastClose: 95))
+        let held = CashWeight.resolve(score: 0, confidence: 1, snapshot: mild, previousFraction: 1)
+        #expect(held.fraction == 1)
+        #expect(held.heldPrevious == true)
+
+        let rising = try MarketSnapshot(bars: bars())
+        let released = CashWeight.resolve(score: 0, confidence: 1, snapshot: rising, previousFraction: 1)
+        #expect(released.fraction == 0)
+        #expect(released.heldPrevious == false)
     }
 
     @Test func maskedSnapshotHidesDateTickerAndPrice() throws {

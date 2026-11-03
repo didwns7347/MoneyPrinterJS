@@ -8,3 +8,7 @@ build/
 !Config.example.xcconfig
 
 .cursor/
+buildServer.json
+.build/
+.agents/
+skills-lock.json

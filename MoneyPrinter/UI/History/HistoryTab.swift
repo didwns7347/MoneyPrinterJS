@@ -121,13 +121,7 @@ private struct CashWeightChart: View {
                 x: .value("날짜", record.day),
                 y: .value("현금", record.fraction * 100)
             )
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [Theme.accent.opacity(0.25), Theme.accent.opacity(0.0)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+            .foregroundStyle(Theme.accentWash)
             LineMark(
                 x: .value("날짜", record.day),
                 y: .value("현금", record.fraction * 100)

@@ -188,7 +188,7 @@ struct CashWeightTab: View {
                             CashWeightDetail(record: record)
                         } label: {
                             LabeledContent(record.day) {
-                                Text("주식 \(DisplayNumber.fraction(1 - record.fraction)) · 현금 \(DisplayNumber.fraction(record.fraction))")
+                                Text("주식 \(DisplayNumber.fraction(1 - record.fraction)), 현금 \(DisplayNumber.fraction(record.fraction))")
                                     .font(Theme.captionMetricFont)
                                     .foregroundStyle(Theme.muted)
                             }

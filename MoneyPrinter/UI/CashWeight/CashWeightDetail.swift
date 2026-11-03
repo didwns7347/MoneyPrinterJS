@@ -53,12 +53,12 @@ struct AllocationHeroSection: View {
                 GeometryReader { proxy in
                     HStack(spacing: 3) {
                         if stockFraction > 0 {
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Theme.foreground.opacity(0.85))
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Theme.foreground)
                                 .frame(width: max(6, proxy.size.width * stockFraction))
                         }
                         if record.fraction > 0 {
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: 2)
                                 .fill(Theme.accent)
                                 .frame(maxWidth: .infinity)
                         }
@@ -67,7 +67,6 @@ struct AllocationHeroSection: View {
                 .frame(height: 8)
                 HStack {
                     Text("Score \(DisplayNumber.decimal(record.score, digits: 2))")
-                    Text("·")
                     Text("confidence \(DisplayNumber.decimal(record.confidence, digits: 2))")
                         .foregroundStyle(record.confidence < Rebalance.minConfidence ? Theme.danger : Theme.muted)
                     Spacer()
@@ -123,7 +122,7 @@ struct RawDetailDisclosureSection: View {
             DisclosureGroup("Jev 회차별 점수 및 원문 JSON") {
                 ForEach(Array(record.samples.enumerated()), id: \.offset) { index, sample in
                     LabeledContent("\(index + 1)회차") {
-                        Text("Score \(DisplayNumber.decimal(sample.score, digits: 2)) · confidence \(DisplayNumber.decimal(sample.confidence, digits: 2))")
+                        Text("Score \(DisplayNumber.decimal(sample.score, digits: 2)), confidence \(DisplayNumber.decimal(sample.confidence, digits: 2))")
                             .font(Theme.captionMetricFont)
                     }
                     .font(.footnote)
@@ -157,7 +156,12 @@ private struct JSONBlock: View {
                     .foregroundStyle(Theme.muted)
                 Text(json)
                     .font(Theme.captionMetricFont)
+                    .foregroundStyle(Theme.graphiteInk)
                     .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(Theme.graphite)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusCard, style: .continuous))
             }
             .padding(.vertical, 4)
         }

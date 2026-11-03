@@ -21,8 +21,13 @@ struct BacktestDay: Identifiable, Codable {
     let equity: Int
     let buyHoldEquity: Int
 
-    var id: String { day }
-    var confidence: Double { decision.confidence }
+    var id: String {
+        day
+    }
+
+    var confidence: Double {
+        decision.confidence
+    }
 
     var traded: Bool {
         if case .hold = action { return false }
@@ -30,7 +35,7 @@ struct BacktestDay: Identifiable, Codable {
     }
 }
 
-struct BacktestSummary {
+struct BacktestSummary: Codable {
     let returnPct: Double
     let buyHoldReturnPct: Double
     let maxDrawdownPct: Double
@@ -61,8 +66,14 @@ struct BacktestSummary {
     }
 }
 
+/// 화면 요약과 매매가 있었던 날을 담는 내보내기 파일입니다.
+struct BacktestExport: Codable {
+    let summary: BacktestSummary
+    let days: [BacktestDay]
+}
+
 enum Backtest {
-    static let tradingDays = 100
+    static let tradingDays = 300
     static let startingCash = 10_000_000
 
     /// 거래일마다 그날 종가까지의 일봉으로 판단하고, 다음 거래일 종가에 `Rebalance.order`대로 체결합니다.
@@ -80,15 +91,23 @@ enum Backtest {
         }
         var cash = startingCash
         var held = 0
+        var targetFraction = 1.0
         var buyHold: (shares: Int, cash: Int)?
         var days: [BacktestDay] = []
 
         for decisionIndex in (MarketSnapshot.requiredBarCount - 1) ..< (ordered.count - 1) {
+            if decisionIndex % 3 != 0 { continue }
             try Task.checkCancellation()
             let snapshot = try MarketSnapshot(bars: Array(ordered[...decisionIndex]))
             var decision = try await decide(snapshot)
             decision.decisionDay = snapshot.asOf
-            let weight = CashWeight.resolve(score: decision.score, confidence: decision.confidence)
+            let weight = CashWeight.resolve(
+                score: decision.score,
+                confidence: decision.confidence,
+                snapshot: snapshot,
+                previousFraction: targetFraction
+            )
+            targetFraction = weight.fraction
             let next = ordered[decisionIndex + 1]
             let price = Int(next.close.rounded())
 

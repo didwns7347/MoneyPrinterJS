@@ -144,21 +144,28 @@ enum CodingKeys: String, CodingKey {
 
 질문은 지표를 세 영역으로 나눠 보게 합니다. 두 종목의 질문 본문은 같고, 첫 문장의 ETF 이름만 다릅니다.
 
-- **장기 추세(가장 우선).** 200거래일 평균 대비 위치와 그 평균의 기울기가 핵심이고, 20·60거래일 평균은 보조입니다.
+- **장기 추세(가장 우선).** 200거래일 평균 대비 위치와 그 평균의 기울기가 핵심이고, 20·60거래일 평균은 보조입니다. 장기 상승은 현금 0%가 기본이고, 단기 모멘텀이 꺾인 것만으로 현금을 올리지 않습니다.
 - **모멘텀.** 1·3·6개월 수익률, MACD 히스토그램과 5거래일 변화, 20거래일 평균의 기울기, 60거래일 평균 교차 뒤 경과일입니다. 경과일은 60거래일 평균 대비 괴리의 부호와 함께 읽습니다.
 - **위험.** 20·60거래일 변동성(20일 값이 60일 값보다 크게 높은지), 200거래일 고점 대비 낙폭, 하루 수익률입니다. 위험 신호 하나만으로는 비중을 줄이지 않고, 여러 지표에서 함께 보일 때 줄입니다.
 
-세 영역을 합치는 규칙도 적어 둡니다. 장기 상승 중이라도 단기 모멘텀이 약해지면 비중 확대를 보류하고, 변동성 급등과 큰 낙폭이 같이 오면 ETF 비중을 제한하고, 영역끼리 충돌하면 극단 대신 중간 칸을 고릅니다.
+세 영역을 합치는 규칙도 적어 둡니다. 장기 상승은 현금 0%이고, 변동성 급등과 큰 낙폭이 같이 오면 ETF 비중을 제한하고, 영역끼리 충돌하면 극단 대신 중간 칸을 고릅니다.
 
 기준은 현금 비중 다섯 칸이고, 칸마다 해당하는 시장 상태를 적었습니다.
 
-- `0% cash. Strong long-term uptrend, positive and strengthening momentum, low risk.`
-- `25% cash. Uptrend dominates. Momentum is positive or only mildly fading, and risk is moderate at most.`
+- `0% cash. Long-term uptrend. The normal state when the close is above a rising 200-day average.`
+- `25% cash. Uptrend, but short-term momentum is fading and risk is moderate. Not the default for an uptrend.`
 - `50% cash. Mixed or uncertain. Trend, momentum, and risk point in different directions.`
 - `75% cash. Downtrend dominates, or risk is rising across several indicators.`
 - `100% cash. Strong long-term downtrend, negative momentum, very high risk.`
 
-`score`는 0부터 4까지 칸 번호의 확률 가중 평균이라 소수가 될 수 있습니다. 같은 입력에도 답이 조금씩 달라서, 3번 물은 `score`의 평균을 씁니다. 현금 비중은 그 평균을 4로 나눈 뒤 0과 1 사이로 자릅니다. 응답의 `model`과 세 번의 입력 토큰 합계도 함께 저장합니다.
+`score`는 0부터 4까지 칸 번호의 확률 가중 평균이라 소수가 될 수 있습니다. 같은 입력에도 답이 조금씩 달라서, 3번 물은 `score`의 평균을 씁니다. 응답의 `model`과 세 번의 입력 토큰 합계도 함께 저장합니다.
+
+주문 수량을 계산하기 전에 코드가 Score를 한 번 더 제한합니다. 이 제한은 질문에 적지 않습니다.
+
+- Score는 0, 25, 50, 75, 100 중 가장 가까운 칸으로 올립니다. 칸 정중앙이면 현금이 더 많은 칸입니다.
+- 200거래일 고점 대비 낙폭이 −10%보다 얕으면 현금은 50%를 넘지 않습니다.
+- 종가가 20·60거래일 평균보다 아래이고 그 낙폭이 −10% 이하면 현금 100%입니다.
+- 현금 75% 또는 100%로 올린 뒤에는, 종가가 20·60거래일 평균 위로 돌아오기 전에 현금 비중을 내리지 않습니다.
 
 ## 주문
 

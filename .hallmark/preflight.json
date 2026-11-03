@@ -1,0 +1,21 @@
+{
+  "scanned": "2026-11-04",
+  "findings": {
+    "fonts": "SF Pro + SF Mono (Theme.swift; app screen allows system faces)",
+    "palette": "was OLED navy + green #22C55E in Theme.swift; now Cobalt OKLCH via sRGB",
+    "motion": "none (SwiftUI defaults)",
+    "spacing": "SwiftUI system (not restyled)",
+    "framework": "SwiftUI macOS 26.6.2 (MoneyPrinter.xcodeproj)"
+  },
+  "preserve": [
+    "tab routes and labels",
+    "list/section structure",
+    "Korean up/down quote colors",
+    "order/rebalance wiring"
+  ],
+  "introduce": [
+    "Cobalt paper/ink/accent tokens",
+    "light color scheme",
+    "graphite JSON blocks"
+  ]
+}

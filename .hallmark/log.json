@@ -1,0 +1,12 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "restyle",
+  "scope": "app",
+  "theme": "cobalt",
+  "shape": "app screen",
+  "prompt": "Cobalt restyle of MoneyPrinter SwiftUI dashboard",
+  "fingerprint": "cobalt-restyle-2026-11-04",
+  "date": "2026-11-04"
+ }
+]

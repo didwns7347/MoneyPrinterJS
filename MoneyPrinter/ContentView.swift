@@ -21,7 +21,7 @@ struct ContentView: View {
                 }
         }
         .tint(Theme.accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
     }
 }
 

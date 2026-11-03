@@ -52,8 +52,7 @@ enum CashWeightMarket: String, CaseIterable, Identifiable {
         - Do not cut exposure on a single risk signal. Lower exposure when risk is confirmed by several indicators at once.
 
         Combine the areas with these rules:
-        - Strong long-term uptrend, positive momentum, and low risk allows the lowest cash allocation.
-        - In a long-term uptrend with fading short-term momentum, hold back from raising the ETF allocation.
+        - A long-term uptrend is 0% cash. Fading short-term momentum alone does not raise cash.
         - A long-term downtrend with negative momentum calls for a higher cash allocation.
         - A volatility spike together with a large drawdown caps the ETF allocation.
         - When areas conflict, choose a middle allocation, not an extreme.
@@ -89,19 +88,22 @@ struct CashWeight {
     static let sampleCount = 3
 
     static let criteria = [
-        "0% cash. Strong long-term uptrend, positive and strengthening momentum, low risk.",
-        "25% cash. Uptrend dominates. Momentum is positive or only mildly fading, and risk is moderate at most.",
+        "0% cash. Long-term uptrend. The normal state when the close is above a rising 200-day average.",
+        "25% cash. Uptrend, but short-term momentum is fading and risk is moderate. Not the default for an uptrend.",
         "50% cash. Mixed or uncertain. Trend, momentum, and risk point in different directions.",
         "75% cash. Downtrend dominates, or risk is rising across several indicators.",
         "100% cash. Strong long-term downtrend, negative momentum, very high risk.",
     ]
 
+    /// 이보다 깊지 않은 고점 대비 낙폭에서는 현금 50%를 넘기지 않습니다.
+    static let deepDrawdownPct = -10.0
+
     let fraction: Double
     let score: Double
     let confidence: Double
-    /// confidence가 문턱 미만이라 어제 비중을 유지했습니다.
+    /// 방어로 올린 현금을, 20·60일선 회복 전에 내리지 않고 유지했습니다.
     let heldPrevious: Bool
-
+    
     static func ask(
         snapshot: MarketSnapshot,
         previousFraction: Double,
@@ -124,7 +126,9 @@ struct CashWeight {
         let count = Double(samples.count)
         let weight = resolve(
             score: samples.map(\.score).reduce(0, +) / count,
-            confidence: samples.map(\.confidence).reduce(0, +) / count
+            confidence: samples.map(\.confidence).reduce(0, +) / count,
+            snapshot: snapshot,
+            previousFraction: previousFraction
         )
         try store.save(
             CashWeightRecord(
@@ -168,14 +172,36 @@ struct CashWeight {
         return (sample, response.model, request, responseJSON)
     }
 
-    static func resolve(score: Double, confidence: Double) -> CashWeight {
-        let upper = Double(criteria.count - 1)
-        let fraction = clamp(score / upper)
-        return CashWeight(fraction: fraction, score: score, confidence: confidence, heldPrevious: false)
+    /// Score를 0·25·50·75·100 중 가장 가까운 칸으로 맞춘 뒤, 낙폭과 단기 이평으로 주문 전에 한 번 더 제한합니다.
+    static func resolve(
+        score: Double,
+        confidence: Double,
+        snapshot: MarketSnapshot,
+        previousFraction: Double
+    ) -> CashWeight {
+        var fraction = bucket(forScore: score)
+        let belowShortAverages = snapshot.priceVsMa20Pct < 0 && snapshot.priceVsMa60Pct < 0
+        let deepDrawdown = snapshot.drawdownFrom200dHighPct <= deepDrawdownPct
+        if belowShortAverages && deepDrawdown {
+            fraction = 1
+        } else if !deepDrawdown {
+            fraction = min(fraction, 0.5)
+        } else if fraction == 1 {
+            fraction = 0.75
+        }
+
+        let recovered = snapshot.priceVsMa20Pct >= 0 && snapshot.priceVsMa60Pct >= 0
+        let heldPrevious = previousFraction >= 0.75 && fraction < previousFraction && !recovered
+        if heldPrevious {
+            fraction = previousFraction
+        }
+        return CashWeight(fraction: fraction, score: score, confidence: confidence, heldPrevious: heldPrevious)
     }
 
-    private static func clamp(_ value: Double) -> Double {
-        min(max(value, 0), 1)
+    /// 0.5처럼 칸 정중앙이면 현금이 더 많은 쪽으로 올립니다.
+    private static func bucket(forScore score: Double) -> Double {
+        let index = Int(min(max(score, 0), Double(criteria.count - 1)).rounded())
+        return Double(index) / Double(criteria.count - 1)
     }
 }
 
