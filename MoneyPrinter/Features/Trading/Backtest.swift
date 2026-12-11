@@ -75,10 +75,12 @@ struct BacktestExport: Codable {
 enum Backtest {
     static let tradingDays = 300
     static let startingCash = 10_000_000
+    /// Jev 호출 비용을 줄이려고 첫 판단일부터 이 거래일 간격으로만 판단합니다.
+    static let decisionInterval = 3
 
-    /// 거래일마다 그날 종가까지의 일봉으로 판단하고, 다음 거래일 종가에 `Rebalance.order`대로 체결합니다.
+    /// `decisionInterval` 거래일마다 그날 종가까지의 일봉으로 판단하고, 다음 거래일 종가에 `Rebalance.order`대로 체결합니다.
     /// 처음에는 전액 현금이고, 수수료와 세금은 넣지 않습니다.
-    /// `bars`는 `MarketSnapshot.requiredBarCount + tradingDays`개여야 판단이 `tradingDays`번 나옵니다.
+    /// `bars`가 `MarketSnapshot.requiredBarCount + tradingDays`개면 판단 후보일이 `tradingDays`개입니다.
     static func simulate(
         bars: [IndexDailyBar],
         startingCash: Int = startingCash,
@@ -95,8 +97,7 @@ enum Backtest {
         var buyHold: (shares: Int, cash: Int)?
         var days: [BacktestDay] = []
 
-        for decisionIndex in (MarketSnapshot.requiredBarCount - 1) ..< (ordered.count - 1) {
-            if decisionIndex % 3 != 0 { continue }
+        for decisionIndex in stride(from: MarketSnapshot.requiredBarCount - 1, to: ordered.count - 1, by: decisionInterval) {
             try Task.checkCancellation()
             let snapshot = try MarketSnapshot(bars: Array(ordered[...decisionIndex]))
             var decision = try await decide(snapshot)

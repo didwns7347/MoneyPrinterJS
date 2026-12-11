@@ -26,9 +26,11 @@ struct RebalanceTests {
         #expect(order(0, cash: 9_000, held: 0, price: 10_000) == .hold("목표와 같습니다."))
     }
 
-    @Test func holdsWhenConfidenceIsLow() {
-        #expect(order(0, confidence: 0.4, cash: 1_000_000, held: 0, price: 10_000) == .hold("confidence가 0.5 미만이라 주문하지 않습니다."))
+    @Test func lowConfidenceBlocksBuysOnly() {
+        #expect(order(0, confidence: 0.4, cash: 1_000_000, held: 0, price: 10_000) == .hold("confidence가 0.5 미만이라 매수하지 않습니다."))
         #expect(order(0, confidence: 0.6, cash: 1_000_000, held: 0, price: 10_000) == .buy(100))
+        #expect(order(1, confidence: 0.2, cash: 0, held: 100, price: 10_000) == .sell(100))
+        #expect(order(0.5, confidence: 0.2, cash: 0, held: 100, price: 10_000) == .sell(50))
     }
 
     @Test func marketHours() throws {

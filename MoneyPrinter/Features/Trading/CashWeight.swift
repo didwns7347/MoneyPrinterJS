@@ -97,6 +97,8 @@ struct CashWeight {
 
     /// 이보다 깊지 않은 고점 대비 낙폭에서는 현금 50%를 넘기지 않습니다.
     static let deepDrawdownPct = -10.0
+    /// 직전 칸을 벗어나려면 Score가 칸 경계(x.5)를 이만큼 더 넘어야 합니다. 0%에서 25%로는 0.6 이상, 25%에서 0%로는 0.4 이하일 때 옮깁니다.
+    static let bucketMargin = 0.1
 
     let fraction: Double
     let score: Double
@@ -173,23 +175,28 @@ struct CashWeight {
     }
 
     /// Score를 0·25·50·75·100 중 가장 가까운 칸으로 맞춘 뒤, 낙폭과 단기 이평으로 주문 전에 한 번 더 제한합니다.
+    /// 100% 현금은 모델 점수가 아니라 깊은 낙폭과 단기 이평 이탈이 겹칠 때만 나옵니다.
     static func resolve(
         score: Double,
         confidence: Double,
         snapshot: MarketSnapshot,
         previousFraction: Double
     ) -> CashWeight {
-        var fraction = bucket(forScore: score)
+        var fraction = bucket(forScore: score, previousFraction: previousFraction)
         let belowShortAverages = snapshot.priceVsMa20Pct < 0 && snapshot.priceVsMa60Pct < 0
         let deepDrawdown = snapshot.drawdownFrom200dHighPct <= deepDrawdownPct
         if belowShortAverages && deepDrawdown {
+            // 20·60일선 아래이면서 200일 고점 대비 -10% 이하면 점수와 무관하게 전량 현금입니다.
             fraction = 1
         } else if !deepDrawdown {
+            // 낙폭이 -10%보다 얕으면 75·100% 판단도 50%에서 자릅니다.
             fraction = min(fraction, 0.5)
         } else if fraction == 1 {
+            // 낙폭은 깊지만 단기 이평을 모두 깨지는 않았으면 전량 현금 대신 75%입니다.
             fraction = 0.75
         }
 
+        // 75% 이상으로 올린 현금은 종가가 20일선과 60일선을 모두 회복하기 전에 내리지 않습니다.
         let recovered = snapshot.priceVsMa20Pct >= 0 && snapshot.priceVsMa60Pct >= 0
         let heldPrevious = previousFraction >= 0.75 && fraction < previousFraction && !recovered
         if heldPrevious {
@@ -198,10 +205,13 @@ struct CashWeight {
         return CashWeight(fraction: fraction, score: score, confidence: confidence, heldPrevious: heldPrevious)
     }
 
-    /// 0.5처럼 칸 정중앙이면 현금이 더 많은 쪽으로 올립니다.
-    private static func bucket(forScore score: Double) -> Double {
-        let index = Int(min(max(score, 0), Double(criteria.count - 1)).rounded())
-        return Double(index) / Double(criteria.count - 1)
+    /// Score가 직전 칸에서 `0.5 + bucketMargin` 안이면 직전 칸을 유지합니다. 그 밖에서는 가장 가까운 칸이고, 정중앙이면 현금이 더 많은 쪽으로 올립니다.
+    private static func bucket(forScore score: Double, previousFraction: Double) -> Double {
+        let last = Double(criteria.count - 1)
+        let clamped = min(max(score, 0), last)
+        let previous = (min(max(previousFraction, 0), 1) * last).rounded()
+        let index = abs(clamped - previous) < 0.5 + bucketMargin ? previous : clamped.rounded()
+        return index / last
     }
 }
 

@@ -32,15 +32,15 @@ struct RebalanceOrder: Equatable {
 enum Rebalance {
     /// 평가금액 대비 이 비율 미만이면 주문하지 않습니다.
     static let minMove = 0.10
-    /// Jev 평균 confidence가 이 값 미만이면 주문하지 않습니다.
+    /// Jev 평균 confidence가 이 값 미만이면 매수하지 않습니다. 현금을 늘리는 매도는 confidence와 관계없이 냅니다.
     static let minConfidence = 0.5
 
     static func order(cashFraction: Double, confidence: Double, cash: Int, held: Int, price: Int) -> RebalanceOrder {
         func hold(_ reason: String, target: Int = held) -> RebalanceOrder {
             RebalanceOrder(action: .hold(reason), price: price, held: held, cash: cash, targetQuantity: target)
         }
-        guard price > 0, cash >= 0, held >= 0 else { return hold("가격이 없습니다.") }
-        guard confidence >= minConfidence else { return hold("confidence가 0.5 미만이라 주문하지 않습니다.") }
+        guard price > 0 else { return hold("가격이 없습니다.") }
+        guard cash >= 0, held >= 0 else { return hold("잔고가 올바르지 않습니다.") }
 
         let portfolio = cash + held * price
         let target = targetShares(portfolio: portfolio, cashFraction: cashFraction, cash: cash, held: held, price: price)
@@ -48,6 +48,10 @@ enum Rebalance {
         guard delta != 0 else { return hold("목표와 같습니다.", target: target) }
         guard moveFraction(delta: delta, price: price, portfolio: portfolio) >= minMove else {
             return hold("차이가 계좌의 10% 미만입니다.", target: target)
+        }
+        // 확신이 낮을 때 주식을 늘리지는 않지만, 방어 매도는 막지 않습니다.
+        guard delta < 0 || confidence >= minConfidence else {
+            return hold("confidence가 0.5 미만이라 매수하지 않습니다.", target: target)
         }
 
         let action: RebalanceOrder.Action = delta > 0 ? .buy(delta) : .sell(-delta)

@@ -26,11 +26,18 @@ struct BacktestTests {
         }
     }
 
+    /// 판단 후보일 `days`개 가운데 첫날부터 `Backtest.decisionInterval`마다 고른 거래일. `yyyy-MM-dd`
+    private func decisionDays(_ all: [IndexDailyBar]) -> [String] {
+        Array(all.dropLast().suffix(days)).enumerated()
+            .filter { $0.offset % Backtest.decisionInterval == 0 }
+            .map { MarketSnapshot.isoDate($0.element.date) }
+    }
+
     @Test func allInMatchesBuyAndHold() async throws {
         let result = try await Backtest.simulate(bars: bars(), startingCash: 1_000_000) { _ in
             BacktestDecision(score: 0, confidence: 1)
         }
-        #expect(result.count == days)
+        #expect(result.count == decisionDays(bars()).count)
         #expect(result.first?.traded == true)
         #expect(result.dropFirst().allSatisfy { !$0.traded })
         #expect(result.allSatisfy { $0.equity == $0.buyHoldEquity })
@@ -56,8 +63,7 @@ struct BacktestTests {
             seen.append(snapshot.asOf)
             return BacktestDecision(score: 4, confidence: 1)
         }
-        let decisionDays = all.dropLast().suffix(days).map { MarketSnapshot.isoDate($0.date) }
-        #expect(seen == Array(decisionDays))
+        #expect(seen == decisionDays(all))
     }
 
     @Test func savedRunKeepsJevDecisions() async throws {
@@ -71,10 +77,10 @@ struct BacktestTests {
         decoder.dateDecodingStrategy = .iso8601
         let decoded = try decoder.decode(BacktestRun.self, from: encoder.encode(run))
 
-        #expect(decoded.days.count == days)
+        #expect(decoded.days.count == decisionDays(bars()).count)
         #expect(decoded.days.first?.action == result.first?.action)
         let decision = try #require(decoded.days.last?.decision)
-        #expect(decision.decisionDay == MarketSnapshot.isoDate(bars().dropLast().last!.date))
+        #expect(decision.decisionDay == decisionDays(bars()).last)
         #expect(decision.score == 1 && decision.confidence == 0.8)
         #expect(decision.model == "jev-test" && decision.inputTokens == 42 && decision.responseJSON == "{}")
     }
@@ -82,8 +88,16 @@ struct BacktestTests {
     @Test func scoreRoundsToTheNearestCashBucket() throws {
         let rising = try MarketSnapshot(bars: bars())
         #expect(CashWeight.resolve(score: 0.4, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0)
-        #expect(CashWeight.resolve(score: 0.5, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.25)
         #expect(CashWeight.resolve(score: 1.5, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.5)
+        #expect(CashWeight.resolve(score: 2.5, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.5)
+    }
+
+    @Test func scoreNearTheBoundaryKeepsThePreviousBucket() throws {
+        let rising = try MarketSnapshot(bars: bars())
+        #expect(CashWeight.resolve(score: 0.55, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0)
+        #expect(CashWeight.resolve(score: 0.65, confidence: 1, snapshot: rising, previousFraction: 0).fraction == 0.25)
+        #expect(CashWeight.resolve(score: 0.45, confidence: 1, snapshot: rising, previousFraction: 0.25).fraction == 0.25)
+        #expect(CashWeight.resolve(score: 0.35, confidence: 1, snapshot: rising, previousFraction: 0.25).fraction == 0)
     }
 
     @Test func shallowDrawdownCapsCashAtHalf() throws {

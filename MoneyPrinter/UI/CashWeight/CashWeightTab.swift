@@ -49,17 +49,7 @@ private final class CashWeightScreen {
     }
 
     private func refresh(_ target: CashWeightMarket, store: CashWeightStore) async throws {
-        let snapshot = try await target.makeSnapshot()
-        guard store.record(on: snapshot.asOf, ticker: target.ticker)?.samples.isEmpty ?? true else { return }
-        let client = try JevClient.fromEnvironment()
-        let previous = store.history(ticker: target.ticker).first { $0.day < snapshot.asOf }?.fraction ?? 1
-        _ = try await CashWeight.ask(
-            snapshot: snapshot,
-            previousFraction: previous,
-            client: client,
-            question: target.question,
-            store: store
-        )
+        try await target.judgeToday(store: store)
     }
 
     private func applyRecords(for target: CashWeightMarket, store: CashWeightStore) {
@@ -74,18 +64,10 @@ private final class CashWeightScreen {
         orderNote = nil
         defer { isOrdering = false }
         do {
-            let api = KoreaInvestmentAPIService.shared
-            let ticker = market.ticker
-            async let balance = api.fetchDomesticStockBalance()
-            async let price = api.domesticLastPrice(stockCode: ticker)
-            let response = try await balance
-            let holding = response.stockList?.first { $0.code == ticker }
-            orderPlan = Rebalance.order(
+            orderPlan = try await Rebalance.currentPlan(
+                ticker: market.ticker,
                 cashFraction: cashFraction,
-                confidence: confidence,
-                cash: Rebalance.integer(response.accountSummary?.first?.orderableCash),
-                held: Rebalance.integer(holding?.quantity),
-                price: try await price
+                confidence: confidence
             )
         } catch {
             orderNote = error.localizedDescription
@@ -178,6 +160,7 @@ struct CashWeightTab: View {
             AllocationHeroSection(title: screen.market.title, record: today)
             if screen.market == .kodexSP500 {
                 orderSection(cashFraction: today.fraction, confidence: today.confidence)
+                AutoRebalanceSection()
             }
             SnapshotDisclosureSection(snapshot: today.snapshot)
             RawDetailDisclosureSection(record: today)
@@ -278,7 +261,7 @@ struct CashWeightTab: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(APIConfigManager.isDemo ? Theme.muted : Theme.accent)
         } footer: {
-            Text("KODEX 미국S&P500(H)만, 평일 09:00–15:20에 시장가로 맞춥니다. 차이가 계좌의 10% 미만이면 주문하지 않고, 넘으면 목표 수량까지 한 번에 맞춥니다. confidence가 0.5 미만인 날은 주문하지 않습니다.")
+            Text("KODEX 미국S&P500(H)만, 평일 09:00–15:20에 시장가로 맞춥니다. 차이가 계좌의 10% 미만이면 주문하지 않고, 넘으면 목표 수량까지 한 번에 맞춥니다. confidence가 0.5 미만인 날은 매수하지 않지만, 현금을 늘리는 매도는 냅니다.")
         }
         .listRowBackground(Theme.card)
     }
